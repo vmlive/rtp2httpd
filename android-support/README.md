@@ -44,6 +44,24 @@ sh install-device.sh --online
 
 老设备若无法访问 GitHub 的 HTTPS，可把 Release ZIP 和原样的 `rtp2httpd.conf.example` 放到局域网 HTTP 下载目录，然后运行 `sh install-device.sh --online --mirror http://电脑IP:8000`。镜像文件同样按脚本里固定的 SHA-256 值校验。
 
+### 接入已有的自定义开机脚本
+
+如果设备已有能以 root 权限后台启动服务的开机脚本，可以使用自定义模式。
+
+```sh
+sh install-device.sh --online --boot custom
+```
+
+安装器会生成 `/data/rtp2httpd/start.sh`，由你将下面这一行接入已有的开机脚本。以后使用同一模式升级即可沿用该调用。
+
+```sh
+/system/bin/sh /data/rtp2httpd/start.sh
+```
+
+如果原先手动配置了 `rtp2httpd` 的启动命令或循环，用上面这一行替换那一段，保留开机脚本的其他内容。安装器只写自己的程序、配置和启动脚本。需要沿用旧配置时，可将它复制到 `/data/rtp2httpd/rtp2httpd.conf`，再将权限设为 `600`。
+
+完成接入后重启设备，检查 `/data/rtp2httpd/rtp2httpd.pid` 和 `/data/rtp2httpd/service.log`。自定义模式的开机启动依赖 ROM 实际执行已有脚本，以及相应的 SELinux 域有权访问安装目录和启动程序。
+
 ### 在机顶盒上离线安装
 
 把 `install-device.sh`、对应架构的 Release ZIP 和 `rtp2httpd-android-SHA256SUMS` 放进机顶盒上的同一个目录。设备需要 `unzip` 和 `sha256sum`，可使用 BusyBox 提供的 applet。进入该目录后执行：

@@ -9,8 +9,9 @@ fail() {
 
 usage() {
   echo "离线：sh install-device.sh [--start]"
-  echo "在线：sh install-device.sh --online [--boot auto|magisk|init.d|none] [--mirror URL] [--start]"
+  echo "在线：sh install-device.sh --online [--boot auto|magisk|init.d|custom|none] [--mirror URL] [--start]"
   echo "检测：sh install-device.sh --check-boot [--boot auto|magisk|init.d]"
+  echo "--boot custom 生成 /data/rtp2httpd/start.sh，供已有的开机脚本调用。"
   echo "离线模式使用脚本旁边的 Release ZIP 和 rtp2httpd-android-SHA256SUMS。"
 }
 
@@ -27,8 +28,8 @@ while :; do
     --check-boot) online=1; check_boot=1 ;;
     --boot)
       case ${2:-} in
-        auto|magisk|init.d|none) boot=$2 ;;
-        *) fail '--boot 需要 auto、magisk、init.d 或 none' ;;
+        auto|magisk|init.d|custom|none) boot=$2 ;;
+        *) fail '--boot 需要 auto、magisk、init.d、custom 或 none' ;;
       esac
       shift
       ;;
@@ -48,7 +49,7 @@ case "$online:$boot:$mirror" in
   1:*|0:auto:) ;;
   *) fail '--boot 和 --mirror 用于在线安装' ;;
 esac
-case "$check_boot:$boot" in 1:none) fail '--check-boot 需要一个待检测的启动方式' ;; esac
+case "$check_boot:$boot" in 1:custom|1:none) fail '--check-boot 支持 auto、magisk 或 init.d' ;; esac
 
 # On older Android releases, some commands exist only as BusyBox applets.
 run_tool() {
@@ -165,7 +166,7 @@ select_boot() {
     boot_name=99rtp2httpd
   else
     case $check_boot in 1) boot_diagnostics ;; esac
-    fail '未确认开机入口。可用 --check-boot 查看线索，或用 --online --boot none 先安装并手动启动'
+    fail '未确认开机入口。可用 --check-boot 查看线索；已有自定义入口时用 --online --boot custom；仅安装可用 --online --boot none'
   fi
   if is_dir "$boot_dir" && ! run_tool test -w "$boot_dir"; then
     fail "开机启动目录不可写：$boot_dir"
@@ -177,7 +178,7 @@ boot_dir=
 case $online in
   1)
     require_root
-    case $boot in none) ;; *) select_boot ;; esac
+    case $boot in custom|none) ;; *) select_boot ;; esac
     case $check_boot in 1) exit 0 ;; esac
     ;;
 esac
@@ -265,6 +266,7 @@ case $online in
     fi
     run_tool test -O "$directory" || fail "$directory 必须归当前 root 用户所有"
     run_tool chmod 700 "$directory"
+    case $boot in custom) boot_dir=$directory; boot_name=start.sh ;; esac
     ;;
 esac
 
@@ -327,11 +329,14 @@ case $boot_dir in
     if is_dir "$boot_dir/$boot_name"; then
       fail "$boot_dir/$boot_name 是目录，无法安装启动脚本"
     fi
+    if run_tool test -L "$boot_dir/$boot_name"; then
+      fail "$boot_dir/$boot_name 是符号链接，请检查启动脚本路径"
+    fi
     if run_tool test -e "$boot_dir/$boot_name" &&
       ! run_tool grep -Fxq '# Managed by rtp2httpd install-device.sh' "$boot_dir/$boot_name"; then
       fail "$boot_dir/$boot_name 已存在，请先检查该启动脚本"
     fi
-    hook_candidate="$boot_dir/.rtp2httpd-install.$$"
+    hook_candidate="$boot_dir/.rtp2httpd-hook.$$"
     (umask 077; run_tool mkdir "$hook_candidate") || fail "无法写入开机启动目录 $boot_dir"
     hook_stage=$hook_candidate
     run_tool cat > "$hook_stage/$boot_name" <<'BOOT'
@@ -352,13 +357,20 @@ run_tool mv "$stage/rtp2httpd" "$remote" || fail "无法安装到 $remote"
 case $new_config in
   1) run_tool mv "$stage/rtp2httpd.conf" "$config" ;;
 esac
-case "$online:$boot_dir" in
-  1:?*)
+case $boot_dir in
+  '') ;;
+  *)
     run_tool mv "$hook_stage/$boot_name" "$boot_dir/$boot_name" ||
-      fail "新版已安装，注册开机启动失败：$boot_dir/$boot_name"
-    echo "已安装 $remote，开机时使用 $config。"
+      fail "新版已安装，写入启动脚本失败：$boot_dir/$boot_name"
     ;;
-  1:) echo "已安装 $remote，使用配置 $config。本次安装跳过开机启动注册。" ;;
+esac
+case "$online:$boot" in
+  1:custom)
+    echo "已安装 $remote，使用配置 $config。"
+    echo "请让已有的开机脚本调用：/system/bin/sh $boot_dir/$boot_name"
+    ;;
+  1:none) echo "已安装 $remote，使用配置 $config。本次安装跳过开机启动注册。" ;;
+  1:*) echo "已安装 $remote，开机时使用 $config。" ;;
   0:*) echo "已安装 $remote。" ;;
 esac
 
