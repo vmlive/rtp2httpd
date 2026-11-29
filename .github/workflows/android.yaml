@@ -45,8 +45,10 @@ jobs:
       - name: Build and verify
         env:
           ANDROID_ABI: ${{ matrix.abi }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           export ANDROID_NDK_HOME="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}"
+          export RELEASE_VERSION="${RELEASE_TAG#v}"
           android-support/build.sh "$ANDROID_ABI"
 
       - name: Upload Android binary
