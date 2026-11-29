@@ -40,6 +40,8 @@ sh install-device.sh --online
 
 如果 ROM 文档明确说明会执行 `/system/etc/init.d`，可以用 `--boot init.d` 指定。目录需要可写。脚本会在检测不到启动入口时停止，注册后可通过一次设备重启确认，服务日志位于 `/data/rtp2httpd/service.log`。给在线安装命令加 `--start`，可在当前终端立即用这份配置启动。
 
+暂时无法确认 ROM 的启动入口时，`--check-boot` 会列出只读诊断和匹配到的启动线索。要先安装并前台运行，可以执行 `sh install-device.sh --online --boot none --start`。
+
 老设备若无法访问 GitHub 的 HTTPS，可把 Release ZIP 和原样的 `rtp2httpd.conf.example` 放到局域网 HTTP 下载目录，然后运行 `sh install-device.sh --online --mirror http://电脑IP:8000`。镜像文件同样按脚本里固定的 SHA-256 值校验。
 
 ### 在机顶盒上离线安装

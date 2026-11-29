@@ -9,7 +9,7 @@ fail() {
 
 usage() {
   echo "离线：sh install-device.sh [--start]"
-  echo "在线：sh install-device.sh --online [--boot auto|magisk|init.d] [--mirror URL] [--start]"
+  echo "在线：sh install-device.sh --online [--boot auto|magisk|init.d|none] [--mirror URL] [--start]"
   echo "检测：sh install-device.sh --check-boot [--boot auto|magisk|init.d]"
   echo "离线模式使用脚本旁边的 Release ZIP 和 rtp2httpd-android-SHA256SUMS。"
 }
@@ -26,7 +26,10 @@ while :; do
     --online) online=1 ;;
     --check-boot) online=1; check_boot=1 ;;
     --boot)
-      case ${2:-} in auto|magisk|init.d) boot=$2 ;; *) fail '--boot 需要 auto、magisk 或 init.d' ;; esac
+      case ${2:-} in
+        auto|magisk|init.d|none) boot=$2 ;;
+        *) fail '--boot 需要 auto、magisk、init.d 或 none' ;;
+      esac
       shift
       ;;
     --mirror)
@@ -45,6 +48,7 @@ case "$online:$boot:$mirror" in
   1:*|0:auto:) ;;
   *) fail '--boot 和 --mirror 用于在线安装' ;;
 esac
+case "$check_boot:$boot" in 1:none) fail '--check-boot 需要一个待检测的启动方式' ;; esac
 
 # On older Android releases, some commands exist only as BusyBox applets.
 run_tool() {
@@ -62,7 +66,16 @@ is_dir() {
 }
 
 magisk_available() {
-  is_dir /data/adb && command -v magisk >/dev/null 2>&1 && magisk -v >/dev/null 2>&1
+  is_dir /data/adb || return 1
+  if command -v magisk >/dev/null 2>&1 && magisk -v >/dev/null 2>&1; then
+    return 0
+  fi
+  for path in /sbin/magisk /debug_ramdisk/magisk; do
+    if "$path" -v >/dev/null 2>&1; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 initd_declared() {
@@ -75,11 +88,63 @@ initd_declared() {
   return 1
 }
 
-select_boot() {
+boot_diagnostics() {
+  echo '开机启动诊断（只读）：'
+  for prop in ro.product.model ro.hardware ro.build.version.release ro.build.version.sdk; do
+    echo "$prop=$(getprop "$prop")"
+  done
+  if magisk_available; then
+    echo 'Magisk 命令可用'
+  else
+    echo '未检测到可用的 Magisk 命令'
+  fi
+  for dir in /data/adb/service.d /system/etc/init.d; do
+    if ! is_dir "$dir"; then
+      echo "$dir：目录不可访问或不存在"
+    elif (run_tool test -w "$dir") 2>/dev/null; then
+      echo "$dir：可写"
+    else
+      echo "$dir：存在，未确认可写"
+    fi
+  done
+  set --
+  for file in /init.rc /init.*.rc /system/etc/init/*.rc /vendor/etc/init/*.rc /odm/etc/init/*.rc \
+    /system/bin/sysinit /system/bin/install-recovery.sh /system/etc/install-recovery.sh /data/local/userinit.sh; do
+    if (run_tool test -f "$file") 2>/dev/null; then
+      case $# in
+        0) set -- "$file" ;;
+        *) set -- "$@" "$file" ;;
+      esac
+    fi
+  done
+  case $# in
+    0) echo '未找到可检查的启动配置文件' ;;
+    *)
+      echo '启动线索（仅列出文件、行号和命中的关键词）：'
+      if ! (run_tool awk '
+        /^[[:space:]]*#/ { next }
+        /run-parts|init[.]d|sysinit|userinit[.]sh|install-recovery[.]sh/ {
+          if (match($0, /run-parts|init[.]d|sysinit|userinit[.]sh|install-recovery[.]sh/)) {
+            printf "%s:%d %s\n", FILENAME, FNR, substr($0, RSTART, RLENGTH)
+            found = 1
+          }
+        }
+        END { if (!found) print "未找到已知启动关键词" }
+      ' "$@"); then
+        echo '无法扫描启动配置，可检查 BusyBox 的 awk applet'
+      fi
+      ;;
+  esac
+}
+
+require_root() {
   if ! uid=$(run_tool id 2>/dev/null); then
     fail '无法检查当前权限'
   fi
   case $uid in 0|uid=0\(*|uid=0\ *) ;; *) fail '在线安装和开机启动需要 root shell' ;; esac
+}
+
+select_boot() {
   if case $boot in auto|magisk) magisk_available ;; *) false ;; esac; then
     boot_dir=/data/adb/service.d
     boot_name=rtp2httpd.sh
@@ -87,7 +152,8 @@ select_boot() {
     boot_dir=/system/etc/init.d
     boot_name=99rtp2httpd
   else
-    fail '未确认 Magisk 或 init.d 启动入口。只有确定 ROM 执行 /system/etc/init.d 时，才使用 --boot init.d'
+    case $check_boot in 1) boot_diagnostics ;; esac
+    fail '未确认开机入口。可用 --check-boot 查看线索，或用 --online --boot none 先安装并手动启动'
   fi
   if is_dir "$boot_dir" && ! run_tool test -w "$boot_dir"; then
     fail "开机启动目录不可写：$boot_dir"
@@ -95,9 +161,11 @@ select_boot() {
   echo "开机启动入口：$boot_dir/$boot_name"
 }
 
+boot_dir=
 case $online in
   1)
-    select_boot
+    require_root
+    case $boot in none) ;; *) select_boot ;; esac
     case $check_boot in 1) exit 0 ;; esac
     ;;
 esac
@@ -238,8 +306,9 @@ verify "$stage/SHA256SUMS" "$stage/rtp2httpd" rtp2httpd
 run_tool chmod 755 "$stage/rtp2httpd"
 "$stage/rtp2httpd" --help >/dev/null || fail '设备无法试运行新版，请检查 ABI 或安装路径的执行权限'
 
-case $online in
-  1)
+case $boot_dir in
+  '') ;;
+  *)
     if ! is_dir "$boot_dir"; then
       run_tool mkdir "$boot_dir" || fail "无法创建开机启动目录 $boot_dir"
     fi
@@ -271,13 +340,14 @@ run_tool mv "$stage/rtp2httpd" "$remote" || fail "无法安装到 $remote"
 case $new_config in
   1) run_tool mv "$stage/rtp2httpd.conf" "$config" ;;
 esac
-case $online in
-  1)
+case "$online:$boot_dir" in
+  1:?*)
     run_tool mv "$hook_stage/$boot_name" "$boot_dir/$boot_name" ||
       fail "新版已安装，注册开机启动失败：$boot_dir/$boot_name"
     echo "已安装 $remote，开机时使用 $config。"
     ;;
-  0) echo "已安装 $remote。" ;;
+  1:) echo "已安装 $remote，使用配置 $config。本次安装跳过开机启动注册。" ;;
+  0:*) echo "已安装 $remote。" ;;
 esac
 
 case "$start:$online" in
