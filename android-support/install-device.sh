@@ -88,6 +88,36 @@ initd_declared() {
   return 1
 }
 
+scan_boot_hints() {
+  for file in /init.rc /init.*.rc /system/etc/init/*.rc /system/etc/init/hw/*.rc \
+    /vendor/etc/init/*.rc /vendor/etc/init/hw/*.rc /odm/etc/init/*.rc /odm/etc/init/hw/*.rc \
+    /product/etc/init/*.rc /system_ext/etc/init/*.rc \
+    /system/bin/sysinit /system/bin/*init*.sh /vendor/bin/*init*.sh /odm/bin/*init*.sh \
+    /system/bin/install-recovery.sh /system/etc/install-recovery.sh /data/local/userinit.sh; do
+    if ! (run_tool test -f "$file") 2>/dev/null; then
+      continue
+    fi
+    # Only copy a known keyword and its location, never the rest of the line.
+    (run_tool grep -nE 'run-parts|init[.]d|sysinit|userinit[.]sh|install-recovery[.]sh' "$file") 2>/dev/null |
+      while IFS= read -r hit; do
+        line_number=${hit%%:*}
+        case $line_number in ''|*[!0-9]*) continue ;; esac
+        content=${hit#*:}
+        content=${content#"${content%%[![:space:]]*}"}
+        case $content in
+          \#*) continue ;;
+          *run-parts*) keyword=run-parts ;;
+          *init.d*) keyword=init.d ;;
+          *sysinit*) keyword=sysinit ;;
+          *userinit.sh*) keyword=userinit.sh ;;
+          *install-recovery.sh*) keyword=install-recovery.sh ;;
+          *) continue ;;
+        esac
+        echo "$file:$line_number $keyword"
+      done
+  done
+}
+
 boot_diagnostics() {
   echo '开机启动诊断（只读）：'
   for prop in ro.product.model ro.hardware ro.build.version.release ro.build.version.sdk; do
@@ -107,33 +137,15 @@ boot_diagnostics() {
       echo "$dir：存在，未确认可写"
     fi
   done
-  set --
-  for file in /init.rc /init.*.rc /system/etc/init/*.rc /vendor/etc/init/*.rc /odm/etc/init/*.rc \
-    /system/bin/sysinit /system/bin/install-recovery.sh /system/etc/install-recovery.sh /data/local/userinit.sh; do
-    if (run_tool test -f "$file") 2>/dev/null; then
-      case $# in
-        0) set -- "$file" ;;
-        *) set -- "$@" "$file" ;;
-      esac
-    fi
-  done
-  case $# in
-    0) echo '未找到可检查的启动配置文件' ;;
-    *)
-      echo '启动线索（仅列出文件、行号和命中的关键词）：'
-      if ! (run_tool awk '
-        /^[[:space:]]*#/ { next }
-        /run-parts|init[.]d|sysinit|userinit[.]sh|install-recovery[.]sh/ {
-          if (match($0, /run-parts|init[.]d|sysinit|userinit[.]sh|install-recovery[.]sh/)) {
-            printf "%s:%d %s\n", FILENAME, FNR, substr($0, RSTART, RLENGTH)
-            found = 1
-          }
-        }
-        END { if (!found) print "未找到已知启动关键词" }
-      ' "$@"); then
-        echo '无法扫描启动配置，可检查 BusyBox 的 awk applet'
-      fi
-      ;;
+  if ! echo run-parts | (run_tool grep -nE 'run-parts') >/dev/null 2>&1; then
+    echo '无法扫描启动配置，可检查系统或 BusyBox 的 grep 是否支持 -nE'
+    return
+  fi
+  hints=$(scan_boot_hints)
+  echo '启动线索（仅列出文件、行号和命中的关键词）：'
+  case $hints in
+    '') echo '未找到已知启动关键词' ;;
+    *) echo "$hints" ;;
   esac
 }
 
