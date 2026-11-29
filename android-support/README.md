@@ -35,4 +35,6 @@ adb shell chmod 755 /data/local/tmp/rtp2httpd
 adb shell /data/local/tmp/rtp2httpd -C -l 127.0.0.1:5140
 ```
 
-需要自定义频道或监听配置时，用仓库的 `rtp2httpd.conf` 作模板，将配置上传到 `/data/local/tmp/`，并用 `-c /data/local/tmp/rtp2httpd.conf` 指定配置文件。为局域网客户端提供服务时，按需配置监听地址和 `r2h-token`。远程 HTTP(S) 播放列表和节目单的抓取需要设备的 `PATH` 中有 `curl`、`wget` 或 `uclient-fetch`。
+需要自定义频道或监听配置时，用仓库的 `rtp2httpd.conf` 作模板，将配置上传到 `/data/local/tmp/`，并用 `-c /data/local/tmp/rtp2httpd.conf` 指定配置文件。为局域网客户端提供服务时，按需配置监听地址和 `r2h-token`。
+
+远程播放列表和节目单可以通过 `curl`、`uclient-fetch`、`wget` 或 `busybox wget` 抓取。把可用工具所在的目录加入启动进程的 `PATH`。BusyBox 只需启用 `wget` applet，即可直接用于 HTTP 抓取。通过 BusyBox 抓取 HTTPS 地址时，该 applet 还需要支持 HTTPS。

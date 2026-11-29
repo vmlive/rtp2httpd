@@ -16,11 +16,18 @@
 #define MAX_URL_LENGTH 2048
 
 /* HTTP fetch tool types */
-typedef enum { HTTP_TOOL_CURL = 0, HTTP_TOOL_UCLIENT_FETCH, HTTP_TOOL_WGET, HTTP_TOOL_NONE } http_fetch_tool_t;
+typedef enum {
+  HTTP_TOOL_CURL = 0,
+  HTTP_TOOL_UCLIENT_FETCH,
+  HTTP_TOOL_WGET,
+  HTTP_TOOL_BUSYBOX_WGET,
+  HTTP_TOOL_NONE
+} http_fetch_tool_t;
 
 /* Cached detected HTTP fetch tool */
 static http_fetch_tool_t detected_tool = HTTP_TOOL_NONE;
 static int tool_detection_done = 0;
+static int busybox_wget_has_timeout = 0;
 
 /* Async HTTP fetch context */
 struct http_fetch_ctx_s {
@@ -74,43 +81,30 @@ static void http_fetch_init_map(void) {
 
 /* Detect available HTTP fetch tool */
 static http_fetch_tool_t detect_http_fetch_tool(void) {
-  int ret;
-
-  /* Return cached result if already detected */
-  if (tool_detection_done) {
+  if (tool_detection_done)
     return detected_tool;
-  }
 
-  /* Check for curl by using which command */
-  ret = system("which curl >/dev/null 2>&1");
-  if (ret == 0) {
-    logger(LOG_INFO, "HTTP fetch tool detected: curl");
+  if (system("command -v curl >/dev/null 2>&1") == 0) {
     detected_tool = HTTP_TOOL_CURL;
-    tool_detection_done = 1;
-    return detected_tool;
-  }
-
-  /* Check for uclient-fetch by using which command */
-  ret = system("which uclient-fetch >/dev/null 2>&1");
-  if (ret == 0) {
-    logger(LOG_INFO, "HTTP fetch tool detected: uclient-fetch");
+    logger(LOG_INFO, "HTTP fetch tool detected: curl");
+  } else if (system("command -v uclient-fetch >/dev/null 2>&1") == 0) {
     detected_tool = HTTP_TOOL_UCLIENT_FETCH;
-    tool_detection_done = 1;
-    return detected_tool;
-  }
-
-  /* Check for wget by using which command */
-  ret = system("which wget >/dev/null 2>&1");
-  if (ret == 0) {
-    logger(LOG_INFO, "HTTP fetch tool detected: wget");
+    logger(LOG_INFO, "HTTP fetch tool detected: uclient-fetch");
+  } else if (system("command -v wget >/dev/null 2>&1") == 0) {
     detected_tool = HTTP_TOOL_WGET;
-    tool_detection_done = 1;
-    return detected_tool;
+    logger(LOG_INFO, "HTTP fetch tool detected: wget");
+  } else if (system("busybox --list 2>/dev/null | ("
+                    "while IFS= read -r applet; do "
+                    "case \"$applet\" in wget) exit 0;; esac; done; exit 1)") == 0) {
+    detected_tool = HTTP_TOOL_BUSYBOX_WGET;
+    /* The timeout switch is optional in older BusyBox builds. */
+    busybox_wget_has_timeout = system("case \"$(busybox wget --help 2>&1)\" in *'-T'*) exit 0;; *) exit 1;; esac") == 0;
+    logger(LOG_INFO, "HTTP fetch tool detected: busybox wget");
+  } else {
+    logger(LOG_ERROR,
+           "No HTTP fetch tool found. Please install curl, uclient-fetch, wget, or BusyBox with wget enabled.");
   }
 
-  /* No suitable tool found */
-  logger(LOG_ERROR, "No HTTP fetch tool found. Please install curl, uclient-fetch or wget.");
-  detected_tool = HTTP_TOOL_NONE;
   tool_detection_done = 1;
   return detected_tool;
 }
@@ -165,12 +159,17 @@ static int build_fetch_command(char *buf, size_t bufsize, const char *url, const
                    "uclient-fetch --no-check-certificate -q -T %d -O '%s' '%s' "
                    "2>&1; echo \"EXIT_CODE:$?\"",
                    timeout, output_file, escaped_url);
-  } else /* HTTP_TOOL_WGET */
-  {
+  } else if (tool == HTTP_TOOL_WGET) {
     ret = snprintf(buf, bufsize,
                    "wget --no-check-certificate -q -T %d -O '%s' '%s' 2>&1; "
                    "echo \"EXIT_CODE:$?\"",
                    timeout, output_file, escaped_url);
+  } else {
+    char timeout_arg[32] = "";
+    if (busybox_wget_has_timeout)
+      snprintf(timeout_arg, sizeof(timeout_arg), " -T %d", timeout);
+    ret = snprintf(buf, bufsize, "busybox wget -q%s -O '%s' '%s' 2>&1; echo \"EXIT_CODE:$?\"", timeout_arg, output_file,
+                   escaped_url);
   }
 
   if (ret >= (int)bufsize) {

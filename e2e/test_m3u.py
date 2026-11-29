@@ -6,6 +6,7 @@ URL rewriting, ETag caching, and edge cases.
 """
 
 import os
+import sys
 import tempfile
 import time
 
@@ -814,6 +815,56 @@ rtp://239.0.0.1:1234
 
 class TestM3UHTTPExternal:
     """M3U loaded from an HTTP URL via -M http://..."""
+
+    @pytest.mark.parametrize("has_timeout", [False, True], ids=["without-timeout", "with-timeout"])
+    def test_external_http_m3u_with_busybox_wget(self, r2h_binary, tmp_path, monkeypatch, has_timeout):
+        """A BusyBox applet on PATH can load a playlist without standalone tools."""
+        from helpers import MockHTTPUpstream
+
+        busybox = tmp_path / "busybox"
+        help_text = "Usage: wget -q -O FILE" + (" -T SECONDS" if has_timeout else "")
+        expected_args = ["wget", "-q", "-T", "30", "-O"] if has_timeout else ["wget", "-q", "-O"]
+        busybox.write_text(
+            f"""#!{sys.executable}
+import sys
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+
+args = sys.argv[1:]
+if args == ["--list"]:
+    print("sh", "wget", sep="\\n")
+elif args == ["wget", "--help"]:
+    print({help_text!r})
+else:
+    assert args[:-2] == {expected_args!r}, args
+    with build_opener(ProxyHandler({{}})).open(args[-1], timeout=5) as result:
+        Path(args[-2]).write_bytes(result.read())
+"""
+        )
+        busybox.chmod(0o755)
+        monkeypatch.setenv("PATH", str(tmp_path))
+
+        playlist = b"#EXTM3U\n#EXTINF:-1,BusyBox Channel\nrtp://239.10.0.1:5000\n"
+        upstream = MockHTTPUpstream(routes={"/channels.m3u": {"status": 200, "body": playlist}})
+        upstream.start()
+        port = find_free_port()
+        r2h = R2HProcess(
+            r2h_binary, port, extra_args=["-v", "4", "-M", f"http://127.0.0.1:{upstream.port}/channels.m3u"]
+        )
+        try:
+            r2h.start()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                status, _, body = http_get("127.0.0.1", port, "/playlist.m3u")
+                if status == 200 and b"BusyBox Channel" in body:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail(r2h.read_log())
+            assert "HTTP fetch tool detected: busybox wget" in r2h.read_log()
+        finally:
+            r2h.stop()
+            upstream.stop()
 
     def test_external_http_m3u(self, r2h_binary):
         """Loading M3U from an HTTP URL should populate the playlist."""
