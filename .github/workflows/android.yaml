@@ -27,7 +27,7 @@ jobs:
     env:
       ANDROID_ABI: ${{ matrix.abi }}
       ANDROID_API: 24
-      NDK_VERSION: 28.2.13676358
+      NDK_RELEASE: r28c
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -42,12 +42,18 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
 
       - name: Set up Android NDK
-        run: sdkmanager "ndk;${NDK_VERSION}"
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive="android-ndk-${NDK_RELEASE}-linux.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://dl.google.com/android/repository/${archive}" -o "${archive}"
+          printf '%s  %s\n' a7b54a5de87fecd125a17d54f73c446199e72a64 "${archive}" | sha1sum --check
+          unzip -q "${archive}"
 
       - name: Build
         run: |
           cmake -S . -B build-android \
-            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_HOME}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="${ANDROID_ABI}" \
             -DANDROID_PLATFORM="android-${ANDROID_API}" \
             -DCMAKE_BUILD_TYPE=Release \
@@ -61,7 +67,7 @@ jobs:
           ELF_MACHINE: ${{ matrix.machine }}
           ELF_INTERPRETER: ${{ matrix.interpreter }}
         run: |
-          ndk_bin="${ANDROID_HOME}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          ndk_bin="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p dist
           "${ndk_bin}/llvm-strip" -o dist/rtp2httpd build-android/rtp2httpd
           "${ndk_bin}/llvm-readelf" -h -l dist/rtp2httpd > build-android/elf.txt
