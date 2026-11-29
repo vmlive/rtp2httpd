@@ -1,0 +1,28 @@
+# rtp2httpd Android 机顶盒配置样例
+[global]
+verbosity = 1
+maxclients = 5
+workers = 1
+
+# 按实际网络接口启用，例如 IPTV 使用有线接口时填写 eth0。
+# upstream-interface = eth0
+# upstream-interface-multicast = eth0
+# upstream-interface-fcc = eth0
+# upstream-interface-rtsp = eth0
+
+# 用自己的 M3U 地址替换示例地址，再取消注释。
+# external-m3u = http://example.invalid/iptv.m3u
+mcast-rejoin-interval = 120
+# 在内存受限的机顶盒上，保留默认缓冲池上限。
+# buffer-pool-max-size = 65536
+udp-rcvbuf-size = 1048576
+
+# 对局域网开放前，设置自己的访问令牌。
+# r2h-token = replace-with-your-own-token
+
+[bind]
+# 仅监听本机。局域网访问时可改成机顶盒的实际局域网地址。
+127.0.0.1 5240
+
+[services]
+# 使用外部 M3U 时，把该节留空。
