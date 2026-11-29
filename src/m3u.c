@@ -3,13 +3,13 @@
 #include "epg.h"
 #include "http.h"
 #include "http_fetch.h"
+#include "platform_compat.h"
 #include "service.h"
 #include "url_template.h"
 #include "utils.h"
 #include "vendor/md5/md5.h"
 #include <arpa/inet.h>
 #include <ctype.h>
-#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -292,7 +292,7 @@ char *get_server_address(void) {
   }
 
   /* Priority 2-4: Get IP from network interfaces */
-  if (getifaddrs(&ifaddr) == -1) {
+  if (platform_getifaddrs(&ifaddr) == -1) {
     logger(LOG_WARN, "Failed to get network interfaces, using localhost");
     /* Build URL with localhost */
     if (strcmp(server_port, "80") == 0) {
@@ -376,7 +376,7 @@ char *get_server_address(void) {
     }
   }
 
-  freeifaddrs(ifaddr);
+  platform_freeifaddrs(ifaddr);
 
   /* Priority: non-upstream private v4 > non-upstream public v4 > upstream v4
    * > non-upstream IPv6 > upstream IPv6 > localhost */

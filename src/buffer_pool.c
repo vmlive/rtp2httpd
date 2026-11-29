@@ -7,6 +7,9 @@
 #include <string.h>
 #include <sys/time.h>
 #include <unistd.h>
+#if defined(__ANDROID__) && __ANDROID_API__ < 17
+#include <malloc.h>
+#endif
 #if defined(__linux__) || defined(__FreeBSD__)
 #include <errno.h>
 #include <fcntl.h>
@@ -54,7 +57,13 @@ static buffer_pool_segment_t *buffer_pool_segment_create(size_t buffer_size, siz
   segment->parent = pool;
   segment->next = NULL;
 
-  if (posix_memalign((void **)&segment->buffers, BUFFER_POOL_ALIGNMENT, buffer_size * num_buffers) != 0) {
+#if defined(__ANDROID__) && __ANDROID_API__ < 17
+  segment->buffers = memalign(BUFFER_POOL_ALIGNMENT, buffer_size * num_buffers);
+#else
+  if (posix_memalign((void **)&segment->buffers, BUFFER_POOL_ALIGNMENT, buffer_size * num_buffers) != 0)
+    segment->buffers = NULL;
+#endif
+  if (!segment->buffers) {
     logger(LOG_ERROR, "Buffer pool: Failed to allocate aligned memory for %zu buffers", num_buffers);
     free(segment);
     return NULL;

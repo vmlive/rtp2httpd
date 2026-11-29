@@ -12,14 +12,23 @@ permissions:
 
 jobs:
   build:
-    name: Build Android ${{ matrix.abi }}
+    name: Build Android ${{ matrix.target }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        abi: [arm64-v8a, armeabi-v7a]
+        include:
+          - target: arm64-v8a
+            abi: arm64-v8a
+            api: 21
+          - target: armeabi-v7a
+            abi: armeabi-v7a
+            api: 21
+          - target: armeabi-v7a-api14
+            abi: armeabi-v7a
+            api: 14
     env:
-      NDK_RELEASE: r28c
+      ANDROID_API: ${{ matrix.api }}
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -36,26 +45,34 @@ jobs:
       - name: Set up Android NDK
         working-directory: ${{ runner.temp }}
         run: |
-          archive="android-ndk-${NDK_RELEASE}-linux.zip"
+          if [[ "$ANDROID_API" == 14 ]]; then
+            ndk=android-ndk-r17c
+            archive="$ndk-linux-x86_64.zip"
+            sha1=12cacc70c3fd2f40574015631c00f41fb8a39048
+          else
+            ndk=android-ndk-r28c
+            archive="$ndk-linux.zip"
+            sha1=a7b54a5de87fecd125a17d54f73c446199e72a64
+          fi
           curl --fail --silent --show-error --location --retry 3 \
             "https://dl.google.com/android/repository/${archive}" -o "${archive}"
-          printf '%s  %s\n' a7b54a5de87fecd125a17d54f73c446199e72a64 "${archive}" | sha1sum --check
+          printf '%s  %s\n' "$sha1" "$archive" | sha1sum --check
           unzip -q "${archive}"
+          printf 'ANDROID_NDK_HOME=%s/%s\n' "$RUNNER_TEMP" "$ndk" >> "$GITHUB_ENV"
 
       - name: Build and verify
         env:
           ANDROID_ABI: ${{ matrix.abi }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          export ANDROID_NDK_HOME="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}"
           export RELEASE_VERSION="${RELEASE_TAG#v}"
-          android-support/build.sh "$ANDROID_ABI"
+          android-support/build.sh "$ANDROID_ABI" "$ANDROID_API"
 
       - name: Upload Android binary
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: rtp2httpd-android-${{ matrix.abi }}
-          path: build-android-${{ matrix.abi }}/dist/
+          name: rtp2httpd-android-${{ matrix.target }}
+          path: build-android-${{ matrix.abi }}-api${{ matrix.api }}/dist/
           if-no-files-found: error
 
   release-assets:
@@ -74,8 +91,8 @@ jobs:
       - name: Package release assets
         working-directory: android-artifacts
         run: |
-          for abi in arm64-v8a armeabi-v7a; do
-            package="rtp2httpd-android-$abi"
+          for target in arm64-v8a armeabi-v7a armeabi-v7a-api14; do
+            package="rtp2httpd-android-$target"
             (
               cd "$package"
               sha256sum --check SHA256SUMS
@@ -92,4 +109,5 @@ jobs:
           gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" \
             android-artifacts/rtp2httpd-android-arm64-v8a.zip \
             android-artifacts/rtp2httpd-android-armeabi-v7a.zip \
+            android-artifacts/rtp2httpd-android-armeabi-v7a-api14.zip \
             android-artifacts/rtp2httpd-android-SHA256SUMS

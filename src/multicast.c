@@ -828,7 +828,7 @@ static void mcast_receive_recycle(buffer_ref_t **packet) {
 
 static buffer_ref_t *receive_single_packet;
 
-#if defined(__linux__) || defined(__FreeBSD__)
+#if PLATFORM_HAS_RECVMMSG
 /* The worker dispatches receive callbacks serially. Keep scratch descriptors
  * and unused pool buffers across callbacks, rather than allocating a full batch
  * on every readiness notification (which often carries only one datagram). */
@@ -900,7 +900,7 @@ static int mcast_source_receive_batch(mcast_source_t *source, int fd, int64_t no
 void mcast_worker_cleanup(void) {
   buffer_ref_put(receive_single_packet);
   receive_single_packet = NULL;
-#if defined(__linux__) || defined(__FreeBSD__)
+#if PLATFORM_HAS_RECVMMSG
   for (int i = 0; i < RECEIVE_BATCH; i++) {
     buffer_ref_put(receive_packets[i]);
     receive_packets[i] = NULL;
@@ -910,7 +910,7 @@ void mcast_worker_cleanup(void) {
 }
 
 static int mcast_source_receive(mcast_source_t *source, int fd, int64_t now) {
-#if defined(__linux__) || defined(__FreeBSD__)
+#if PLATFORM_HAS_RECVMMSG
   if (fd == source->sock) {
     int count = mcast_source_receive_batch(source, fd, now);
     if (count >= 0)

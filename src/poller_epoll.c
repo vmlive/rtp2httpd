@@ -1,11 +1,26 @@
 #ifdef __linux__
 
 #include "poller.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <sys/epoll.h>
 #include <unistd.h>
 
-int poller_create(void) { return epoll_create1(EPOLL_CLOEXEC); }
+int poller_create(void) {
+#if defined(__ANDROID__) && __ANDROID_API__ < 21
+  int fd = epoll_create(1);
+  if (fd >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+    int saved_errno = errno;
+    close(fd);
+    errno = saved_errno;
+    return -1;
+  }
+  return fd;
+#else
+  return epoll_create1(EPOLL_CLOEXEC);
+#endif
+}
 
 void poller_close(int pfd) { close(pfd); }
 

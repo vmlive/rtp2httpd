@@ -78,6 +78,10 @@ if(ENABLE_VIDEO_SNAPSHOT)
   list(APPEND COMMON_SOURCES src/snapshot.c)
 endif()
 
+if(ANDROID)
+  list(APPEND COMMON_SOURCES src/android_compat.c)
+endif()
+
 # Platform-specific poller backend
 if(PLATFORM_LINUX)
   list(APPEND COMMON_SOURCES src/poller_epoll.c)
@@ -138,9 +142,12 @@ set(WARN_FLAGS
   -Wold-style-definition -Wpointer-arith
   -Wcast-align -Wcast-qual -Wshadow
   -Wwrite-strings -Wredundant-decls
-  -Wnull-dereference
   -Wundef -Wvla
 )
+
+if(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "6.0")
+  list(APPEND WARN_FLAGS -Wnull-dereference)
+endif()
 
 # GCC-specific warnings
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")

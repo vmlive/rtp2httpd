@@ -8,7 +8,6 @@
 #include "supervisor.h"
 #include <arpa/inet.h>
 #include <errno.h>
-#include <ifaddrs.h>
 #include <net/if.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -357,7 +356,7 @@ uint32_t get_local_ip_for_fcc(const char *override, const char *override_fcc) {
   struct ifaddrs *ifaddr, *ifa;
   uint32_t local_ip = 0;
 
-  if (getifaddrs(&ifaddr) == -1) {
+  if (platform_getifaddrs(&ifaddr) == -1) {
     logger(LOG_ERROR, "getifaddrs failed: %s", strerror(errno));
     return 0;
   }
@@ -399,7 +398,7 @@ uint32_t get_local_ip_for_fcc(const char *override, const char *override_fcc) {
     }
   }
 
-  freeifaddrs(ifaddr);
+  platform_freeifaddrs(ifaddr);
 
   if (local_ip == 0) {
     logger(LOG_WARN, "FCC: Could not determine local IP address");

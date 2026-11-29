@@ -9,6 +9,7 @@
  */
 
 #include <errno.h>
+#include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <stddef.h> /* NULL */
@@ -19,6 +20,20 @@
 #define PLATFORM_TMP_DIR "/data/local/tmp"
 #else
 #define PLATFORM_TMP_DIR "/tmp"
+#endif
+
+#if defined(__ANDROID__) && __ANDROID_API__ < 24
+int platform_getifaddrs(struct ifaddrs **addresses);
+void platform_freeifaddrs(struct ifaddrs *addresses);
+#else
+#define platform_getifaddrs getifaddrs
+#define platform_freeifaddrs freeifaddrs
+#endif
+
+#if defined(__FreeBSD__) || (defined(__linux__) && (!defined(__ANDROID__) || __ANDROID_API__ >= 21))
+#define PLATFORM_HAS_RECVMMSG 1
+#else
+#define PLATFORM_HAS_RECVMMSG 0
 #endif
 
 /* ── MSG_NOSIGNAL ────────────────────────────────────────────────────
