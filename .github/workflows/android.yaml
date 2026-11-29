@@ -2,6 +2,8 @@ name: Android set-top box build
 
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [android-tv-build]
 
@@ -15,18 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - abi: arm64-v8a
-            elf_class: ELF64
-            machine: AArch64
-            interpreter: /system/bin/linker64
-          - abi: armeabi-v7a
-            elf_class: ELF32
-            machine: ARM
-            interpreter: /system/bin/linker
+        abi: [arm64-v8a, armeabi-v7a]
     env:
-      ANDROID_ABI: ${{ matrix.abi }}
-      ANDROID_API: 24
       NDK_RELEASE: r28c
 
     steps:
@@ -50,37 +42,52 @@ jobs:
           printf '%s  %s\n' a7b54a5de87fecd125a17d54f73c446199e72a64 "${archive}" | sha1sum --check
           unzip -q "${archive}"
 
-      - name: Build
-        run: |
-          cmake -S . -B build-android \
-            -DCMAKE_TOOLCHAIN_FILE="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI="${ANDROID_ABI}" \
-            -DANDROID_PLATFORM="android-${ANDROID_API}" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_WEB_PLAYER=OFF \
-            -DENABLE_VIDEO_SNAPSHOT=OFF
-          cmake --build build-android --parallel "$(nproc)"
-
-      - name: Verify ELF and package
+      - name: Build and verify
         env:
-          ELF_CLASS: ${{ matrix.elf_class }}
-          ELF_MACHINE: ${{ matrix.machine }}
-          ELF_INTERPRETER: ${{ matrix.interpreter }}
+          ANDROID_ABI: ${{ matrix.abi }}
         run: |
-          ndk_bin="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          mkdir -p dist
-          "${ndk_bin}/llvm-strip" -o dist/rtp2httpd build-android/rtp2httpd
-          "${ndk_bin}/llvm-readelf" -h -l dist/rtp2httpd > build-android/elf.txt
-          grep -Eq "Class:[[:space:]]+${ELF_CLASS}$" build-android/elf.txt
-          grep -Eq "Machine:[[:space:]]+${ELF_MACHINE}$" build-android/elf.txt
-          grep -Eq 'Type:[[:space:]]+DYN' build-android/elf.txt
-          grep -Fq "[Requesting program interpreter: ${ELF_INTERPRETER}]" build-android/elf.txt
-          cd dist
-          sha256sum rtp2httpd > SHA256SUMS
+          export ANDROID_NDK_HOME="${RUNNER_TEMP}/android-ndk-${NDK_RELEASE}"
+          android-support/build.sh "$ANDROID_ABI"
 
       - name: Upload Android binary
         uses: actions/upload-artifact@v7.0.1
         with:
           name: rtp2httpd-android-${{ matrix.abi }}
-          path: dist/
+          path: build-android-${{ matrix.abi }}/dist/
           if-no-files-found: error
+
+  release-assets:
+    name: Attach Android builds to Release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: rtp2httpd-android-*
+          path: android-artifacts
+
+      - name: Package release assets
+        working-directory: android-artifacts
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            package="rtp2httpd-android-$abi"
+            (
+              cd "$package"
+              sha256sum --check SHA256SUMS
+              zip -j "../$package.zip" rtp2httpd SHA256SUMS
+            )
+          done
+          sha256sum rtp2httpd-android-*.zip > rtp2httpd-android-SHA256SUMS
+
+      - name: Upload assets to the published Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" \
+            android-artifacts/rtp2httpd-android-arm64-v8a.zip \
+            android-artifacts/rtp2httpd-android-armeabi-v7a.zip \
+            android-artifacts/rtp2httpd-android-SHA256SUMS
