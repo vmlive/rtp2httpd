@@ -21,13 +21,16 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
 
 # ── Platform detection ──────────────────────────────────────────────
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID)
   set(PLATFORM_LINUX TRUE)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   set(PLATFORM_MACOS TRUE)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
   set(PLATFORM_FREEBSD TRUE)
 endif()
+
+option(ENABLE_WEB_PLAYER "Include the embedded web player" ON)
+option(ENABLE_VIDEO_SNAPSHOT "Include channel snapshot support" ON)
 
 # ── Source files ────────────────────────────────────────────────────
 set(COMMON_SOURCES
@@ -55,7 +58,6 @@ set(COMMON_SOURCES
   src/http_proxy.c
   src/http_proxy_rewrite.c
   src/stun.c
-  src/snapshot.c
   src/timezone.c
   src/status.c
   src/connection.c
@@ -72,6 +74,10 @@ set(COMMON_SOURCES
   src/vendor/picohttpparser/picohttpparser.c
 )
 
+if(ENABLE_VIDEO_SNAPSHOT)
+  list(APPEND COMMON_SOURCES src/snapshot.c)
+endif()
+
 # Platform-specific poller backend
 if(PLATFORM_LINUX)
   list(APPEND COMMON_SOURCES src/poller_epoll.c)
@@ -84,6 +90,29 @@ add_executable(rtp2httpd ${COMMON_SOURCES})
 
 target_include_directories(rtp2httpd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+if(NOT ENABLE_WEB_PLAYER)
+  find_program(COREPACK_EXECUTABLE corepack)
+  find_program(NODE_EXECUTABLE node)
+  if(NOT COREPACK_EXECUTABLE OR NOT NODE_EXECUTABLE)
+    message(FATAL_ERROR "Corepack and Node.js are required to build the status-only Web UI")
+  endif()
+  set(status_dist "${CMAKE_CURRENT_BINARY_DIR}/status-dist")
+  set(status_header "${CMAKE_CURRENT_BINARY_DIR}/embedded_status_data.h")
+  file(GLOB_RECURSE status_inputs CONFIGURE_DEPENDS web-ui/src/* web-ui/public/*)
+  add_custom_command(
+    OUTPUT "${status_header}"
+    COMMAND ${CMAKE_COMMAND} -E env RTP2HTTPD_ENABLE_PLAYER=0
+            "${COREPACK_EXECUTABLE}" pnpm exec vite build web-ui --outDir "${status_dist}" --emptyOutDir
+    COMMAND "${NODE_EXECUTABLE}" scripts/embed-dist.js "${status_dist}" "${status_header}"
+    DEPENDS ${status_inputs} web-ui/status.html web-ui/vite.config.ts scripts/embed-dist.js
+            package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VERBATIM
+  )
+  target_sources(rtp2httpd PRIVATE "${status_header}")
+  target_include_directories(rtp2httpd PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+
 # ── Install directories (needed before compile definitions) ────────
 include(GNUInstallDirs)
 
@@ -92,6 +121,8 @@ target_compile_definitions(rtp2httpd PRIVATE
   SYSCONFDIR="${CMAKE_INSTALL_FULL_SYSCONFDIR}"
   PACKAGE="${PROJECT_NAME}"
   VERSION="${PROJECT_VERSION_STRING}"
+  ENABLE_WEB_PLAYER=$<BOOL:${ENABLE_WEB_PLAYER}>
+  ENABLE_VIDEO_SNAPSHOT=$<BOOL:${ENABLE_VIDEO_SNAPSHOT}>
 )
 
 if(PLATFORM_LINUX)
@@ -156,7 +187,7 @@ find_package(Threads REQUIRED)
 # Math functions require libm on some Unix platforms; macOS maps it to libSystem.
 target_link_libraries(rtp2httpd PRIVATE Threads::Threads m)
 
-if(PLATFORM_LINUX)
+if(PLATFORM_LINUX AND NOT ANDROID)
   # rt library for clock_gettime (not needed on macOS)
   target_link_libraries(rtp2httpd PRIVATE rt)
 endif()

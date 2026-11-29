@@ -9,7 +9,6 @@
 #include "rtp_fec.h"
 #include "rtsp.h"
 #include "service.h"
-#include "snapshot.h"
 #include "status.h"
 #include "utils.h"
 #include <arpa/inet.h>
@@ -353,9 +352,11 @@ int stream_process_rtp_payload(stream_context_t *ctx, buffer_ref_t *buf_ref, str
     }
 
     /* Bare MPEG-TS - pass through directly (no reordering needed) */
+#if ENABLE_VIDEO_SNAPSHOT
     if (ctx->snapshot.initialized) {
       return snapshot_process_packet(&ctx->snapshot, buf_ref->data_size, data_ptr, ctx->conn);
     }
+#endif
     return rtp_queue_buf_direct(ctx->conn, buf_ref);
   }
 
@@ -366,7 +367,7 @@ int stream_process_rtp_payload(stream_context_t *ctx, buffer_ref_t *buf_ref, str
   buf_ref->data_size = (size_t)payload_len;
 
   /* Process through reorder buffer (also serves as FEC packet store) */
-  return rtp_reorder_insert(&ctx->reorder, buf_ref, seqn, ctx->conn, ctx->snapshot.initialized,
+  return rtp_reorder_insert(&ctx->reorder, buf_ref, seqn, ctx->conn, stream_is_snapshot(ctx),
                             ctx->fec.initialized ? &ctx->fec : NULL);
 }
 
@@ -596,8 +597,7 @@ int stream_context_init_for_worker(stream_context_t *ctx, connection_t *conn, se
 
     logger(LOG_DEBUG, "HTTP Proxy: Async connection initiated");
   } else {
-    /* RTP-based services (RTSP, FCC, multicast) - snapshot mode supported */
-
+#if ENABLE_VIDEO_SNAPSHOT
     /* Initialize snapshot context if this is a snapshot request */
     if (is_snapshot) {
       if (snapshot_init(&ctx->snapshot) < 0) {
@@ -609,6 +609,9 @@ int stream_context_init_for_worker(stream_context_t *ctx, connection_t *conn, se
         ctx->snapshot.fallback_to_streaming = 1;
       }
     }
+#else
+    (void)is_snapshot;
+#endif
 
     /* RTSP and FCC can receive private media before joining multicast.
      * Multicast decides at attachment whether a private window is needed. */
@@ -675,6 +678,7 @@ int stream_tick(stream_context_t *ctx, int64_t now) {
   if (http_proxy_session_tick(ctx->http_proxy, now) < 0)
     return -1;
 
+#if ENABLE_VIDEO_SNAPSHOT
   /* Check snapshot timeout (5 seconds) */
   if (ctx->snapshot.initialized) {
     int64_t snapshot_elapsed = now - ctx->snapshot.start_time;
@@ -684,9 +688,10 @@ int stream_tick(stream_context_t *ctx, int64_t now) {
       snapshot_fallback_to_streaming(&ctx->snapshot, ctx->conn);
     }
   }
+#endif
 
   /* Update bandwidth calculation every second (skip for snapshot mode) */
-  if (!ctx->snapshot.initialized && now - ctx->last_status_update >= 1000) {
+  if (!stream_is_snapshot(ctx) && now - ctx->last_status_update >= 1000) {
     /* Calculate bandwidth based on bytes sent since last update */
     uint64_t bytes_diff = ctx->total_bytes_sent - ctx->last_bytes_sent;
     int64_t elapsed_ms = now - ctx->last_status_update;
@@ -721,8 +726,9 @@ int stream_context_cleanup(stream_context_t *ctx) {
   if (!ctx)
     return 0;
 
-  /* Clean up snapshot resources */
+#if ENABLE_VIDEO_SNAPSHOT
   snapshot_cleanup(&ctx->snapshot);
+#endif
 
   /* Clean up FCC session (always safe to cleanup immediately) */
   fcc_session_cleanup(&ctx->fcc, ctx->service, ctx->epoll_fd);

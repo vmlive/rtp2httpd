@@ -15,6 +15,12 @@
 #include <string.h>
 #include <sys/socket.h>
 
+#ifdef __ANDROID__
+#define PLATFORM_TMP_DIR "/data/local/tmp"
+#else
+#define PLATFORM_TMP_DIR "/tmp"
+#endif
+
 /* ── MSG_NOSIGNAL ────────────────────────────────────────────────────
  * Linux/FreeBSD have MSG_NOSIGNAL as a per-send flag.
  * macOS uses the SO_NOSIGPIPE socket option instead (set once on socket).
@@ -205,7 +211,7 @@ static inline int platform_mcast_modern_group_op(int sock, int family, const str
     return -1;
   }
 
-  if (!group || group_len > sizeof(struct sockaddr_storage)) {
+  if (!group || (size_t)group_len > sizeof(struct sockaddr_storage)) {
     errno = EINVAL;
     return -1;
   }
@@ -214,7 +220,7 @@ static inline int platform_mcast_modern_group_op(int sock, int family, const str
     struct group_source_req gsr;
     int op;
 
-    if (source_len > sizeof(gsr.gsr_source)) {
+    if ((size_t)source_len > sizeof(gsr.gsr_source)) {
       errno = EINVAL;
       return -1;
     }

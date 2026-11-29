@@ -252,7 +252,8 @@ int buffer_ref_sendfile_fd(const buffer_ref_t *ref) {
  * closed. A fresh snapshot keeps slow sockets safe when pool memory is reused.
  * Unsupported kernels or allocation failures retain the normal sendmsg path. */
 void buffer_ref_snapshot(buffer_ref_t *ref) {
-#if (defined(__linux__) || defined(__FreeBSD__)) && defined(MFD_ALLOW_SEALING) && defined(F_ADD_SEALS)
+#if (defined(__linux__) || defined(__FreeBSD__)) && defined(MFD_ALLOW_SEALING) && defined(F_ADD_SEALS) &&              \
+    (!defined(__ANDROID__) || __ANDROID_API__ >= 30)
   if (!ref || ref->owner || ref->shared_fd >= 0 || !ref->data_size)
     return;
   int fd = memfd_create("rtp2httpd-batch", MFD_CLOEXEC | MFD_ALLOW_SEALING);
@@ -282,7 +283,7 @@ void buffer_ref_snapshot(buffer_ref_t *ref) {
   }
   ref->shared_fd = fd;
 #else
-  /* macOS sendfile only accepts regular files, not POSIX shared memory. */
+  /* Use the sendmsg fallback on platforms without a usable memfd_create. */
   (void)ref;
 #endif
 }

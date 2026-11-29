@@ -1,0 +1,80 @@
+name: Android set-top box build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-tv-build]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            elf_class: ELF64
+            machine: AArch64
+            interpreter: /system/bin/linker64
+          - abi: armeabi-v7a
+            elf_class: ELF32
+            machine: ARM
+            interpreter: /system/bin/linker
+    env:
+      ANDROID_ABI: ${{ matrix.abi }}
+      ANDROID_API: 24
+      NDK_VERSION: 28.2.13676358
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install locked Web UI dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Set up Android NDK
+        run: sdkmanager "ndk;${NDK_VERSION}"
+
+      - name: Build
+        run: |
+          cmake -S . -B build-android \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_HOME}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="${ANDROID_ABI}" \
+            -DANDROID_PLATFORM="android-${ANDROID_API}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WEB_PLAYER=OFF \
+            -DENABLE_VIDEO_SNAPSHOT=OFF
+          cmake --build build-android --parallel "$(nproc)"
+
+      - name: Verify ELF and package
+        env:
+          ELF_CLASS: ${{ matrix.elf_class }}
+          ELF_MACHINE: ${{ matrix.machine }}
+          ELF_INTERPRETER: ${{ matrix.interpreter }}
+        run: |
+          ndk_bin="${ANDROID_HOME}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p dist
+          "${ndk_bin}/llvm-strip" -o dist/rtp2httpd build-android/rtp2httpd
+          "${ndk_bin}/llvm-readelf" -h -l dist/rtp2httpd > build-android/elf.txt
+          grep -Eq "Class:[[:space:]]+${ELF_CLASS}$" build-android/elf.txt
+          grep -Eq "Machine:[[:space:]]+${ELF_MACHINE}$" build-android/elf.txt
+          grep -Eq 'Type:[[:space:]]+DYN' build-android/elf.txt
+          grep -Fq "[Requesting program interpreter: ${ELF_INTERPRETER}]" build-android/elf.txt
+          cd dist
+          sha256sum rtp2httpd > SHA256SUMS
+
+      - name: Upload Android binary
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: rtp2httpd-android-${{ matrix.abi }}
+          path: dist/
+          if-no-files-found: error

@@ -3,7 +3,6 @@
 #include "http.h"
 #include "rtp.h"
 #include "rtp_fec.h"
-#include "snapshot.h"
 #include "stream.h"
 #include "utils.h"
 #include <stdlib.h>
@@ -71,18 +70,26 @@ void rtp_reorder_cleanup(rtp_reorder_t *r) {
 static int deliver_packet(rtp_reorder_t *r, buffer_ref_t *buf, connection_t *conn, int is_snapshot) {
   if (r->deliver)
     return r->deliver(r->deliver_arg, buf);
+#if ENABLE_VIDEO_SNAPSHOT
   if (is_snapshot) {
     return snapshot_process_packet(&conn->stream.snapshot, buf->data_size, (uint8_t *)buf->data + buf->data_offset,
                                    conn);
   }
+#else
+  (void)is_snapshot;
+#endif
   return rtp_queue_buf_direct(conn, buf);
 }
 
 /* Deliver raw packet data (used for FEC-recovered packets) */
 static int deliver_raw_packet(uint8_t *data, int len, connection_t *conn, int is_snapshot) {
+#if ENABLE_VIDEO_SNAPSHOT
   if (is_snapshot) {
     return snapshot_process_packet(&conn->stream.snapshot, len, data, conn);
   }
+#else
+  (void)is_snapshot;
+#endif
   /* Send headers lazily on first data packet (same as rtp_queue_buf_direct) */
   if (!conn->headers_sent) {
     stream_send_http_headers(conn, "video/mp2t", NULL);

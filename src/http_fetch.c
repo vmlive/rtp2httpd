@@ -1,4 +1,5 @@
 #include "http_fetch.h"
+#include "platform_compat.h"
 #include "poller.h"
 #include "utils.h"
 #include "vendor/hashmap/hashmap.h"
@@ -245,7 +246,7 @@ static http_fetch_ctx_t *http_fetch_start_async_internal(const char *url, http_f
                                                          http_fetch_fd_callback_t fd_callback, void *user_data,
                                                          int epfd) {
   char fetch_cmd[MAX_URL_LENGTH + 256];
-  char temp_file_template[] = "/tmp/rtp2httpd_http_fetch_XXXXXX";
+  char temp_file_template[] = PLATFORM_TMP_DIR "/rtp2httpd_http_fetch_XXXXXX";
   int temp_fd;
 
   if (!url || (!callback && !fd_callback) || epfd < 0) {

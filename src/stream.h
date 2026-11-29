@@ -8,7 +8,9 @@
 #include "rtp_reorder.h"
 #include "rtsp.h"
 #include "service.h"
+#if ENABLE_VIDEO_SNAPSHOT
 #include "snapshot.h"
+#endif
 
 /* Multicast stream timeout (seconds) - if no data received for this duration,
  * close connection */
@@ -117,8 +119,19 @@ typedef struct stream_context_s {
   fec_context_t fec;
 
   /* Snapshot context */
+#if ENABLE_VIDEO_SNAPSHOT
   snapshot_context_t snapshot;
+#endif
 } stream_context_t;
+
+static inline bool stream_is_snapshot(const stream_context_t *ctx) {
+#if ENABLE_VIDEO_SNAPSHOT
+  return ctx->snapshot.initialized;
+#else
+  (void)ctx;
+  return false;
+#endif
+}
 
 /* Shared multicast parsing uses the same validation and metadata rules. */
 int stream_payload_is_mpegts(const uint8_t *payload, int payload_len);

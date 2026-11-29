@@ -7,6 +7,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig(({ mode }) => {
   const isDev = mode === "development";
+  const enablePlayer = process.env.RTP2HTTPD_ENABLE_PLAYER !== "0";
   return {
     base: "./",
     plugins: [react(), tailwindcss()],
@@ -19,7 +20,7 @@ export default defineConfig(({ mode }) => {
       rolldownOptions: {
         input: {
           status: resolve(import.meta.dirname, "status.html"),
-          player: resolve(import.meta.dirname, "player.html"),
+          ...(enablePlayer && { player: resolve(import.meta.dirname, "player.html") }),
         },
       },
     },

@@ -1,6 +1,7 @@
 #include "status.h"
 #include "connection.h"
 #include "http.h"
+#include "platform_compat.h"
 #include "rtp2httpd.h"
 #include "supervisor.h"
 #include "utils.h"
@@ -21,7 +22,7 @@ status_shared_t *status_shared = NULL;
 /* Private to each process; refreshed in the child's post-fork initialization. */
 static uint32_t status_process_pid;
 
-/* Path for shared memory file in /tmp */
+/* Path for the shared memory backing file */
 static char shm_path[256] = {0};
 
 typedef enum { STATUS_LOG_EVENT_ADD = 1 } status_log_event_type_t;
@@ -318,7 +319,7 @@ int status_init(void) {
   /* PID-keyed path: EEXIST can only be a stale leftover from a prior instance
    * with the same PID (no live process can hold our PID in this namespace),
    * so unlink-and-retry is safe. */
-  snprintf(shm_path, sizeof(shm_path), "/tmp/rtp2httpd_status_%d", getpid());
+  snprintf(shm_path, sizeof(shm_path), PLATFORM_TMP_DIR "/rtp2httpd_status_%d", getpid());
   fd = open(shm_path, O_CREAT | O_RDWR | O_EXCL, 0600);
   if (fd == -1 && errno == EEXIST) {
     logger(LOG_WARN, "Stale shared memory file %s found, removing and retrying", shm_path);

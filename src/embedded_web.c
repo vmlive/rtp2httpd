@@ -1,6 +1,10 @@
 #include "configuration.h"
 #include "connection.h"
+#if ENABLE_WEB_PLAYER
 #include "embedded_web_data.h"
+#else
+#include "embedded_status_data.h"
+#endif
 #include "http.h"
 #include "utils.h"
 #include "vendor/hashmap/hashmap.h"

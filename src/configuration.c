@@ -498,7 +498,7 @@ void parse_global_sec(char *line) {
   char *ind;
 
   /* Find the '=' sign first */
-  ind = index(line, '=');
+  ind = strchr(line, '=');
   if (ind == NULL) {
     logger(LOG_ERROR, "Unrecognised config line: %s", line);
     return;
@@ -847,7 +847,7 @@ int parse_config_file(const char *path) {
         }
       }
 
-      char *end = index(line + i, ']');
+      char *end = strchr(line + i, ']');
       if (end) {
         char *section_name = strndupa(line + i + 1, end - line - i - 1);
         if (strcasecmp("bind", section_name) == 0) {
@@ -1298,15 +1298,19 @@ void usage(FILE *f, char *progname) {
           "upstream traffic (overrides -i)\n"
           "\t-R --mcast-rejoin-interval <seconds>  Periodic multicast rejoin "
           "interval (0=disabled, default 0)\n"
+#if ENABLE_VIDEO_SNAPSHOT
           "\t-F --ffmpeg-path <path>  Path to ffmpeg executable (default: ffmpeg)\n"
           "\t-A --ffmpeg-args <args>  Additional ffmpeg arguments (default: "
           "-hwaccel none)\n"
           "\t-S --video-snapshot      Enable video snapshot feature (default: "
           "off)\n"
+#endif
           "\t-s --status-page-path <path>  HTTP path for status UI (default: "
           "/status)\n"
+#if ENABLE_WEB_PLAYER
           "\t-p --player-page-path <path>  HTTP path for player UI (default: "
           "/player)\n"
+#endif
           "\t   --app-path-prefix <path>  Public mount path prefix for all HTTP "
           "resources (default: none)\n"
           "\t   --use-relative-path-in-m3u  Use root-relative URLs in generated "
@@ -1348,13 +1352,13 @@ void parse_bind_cmd(char *arg) {
   }
 
   if (arg[0] == '[') {
-    p = index(arg++, ']');
+    p = strchr(arg++, ']');
     if (p) {
       *p = '\0';
-      p = rindex(++p, ':');
+      p = strrchr(++p, ':');
     }
   } else {
-    p = rindex(arg, ':');
+    p = strrchr(arg, ':');
   }
   if (p) {
     *p = '\0';
@@ -1391,11 +1395,15 @@ void parse_cmd_line(int argc, char *argv[]) {
                                     {"upstream-interface-multicast", required_argument, 0, 'r'},
                                     {"upstream-interface-http", required_argument, 0, 'y'},
                                     {"mcast-rejoin-interval", required_argument, 0, 'R'},
+#if ENABLE_VIDEO_SNAPSHOT
                                     {"ffmpeg-path", required_argument, 0, 'F'},
                                     {"ffmpeg-args", required_argument, 0, 'A'},
                                     {"video-snapshot", no_argument, 0, 'S'},
+#endif
                                     {"status-page-path", required_argument, 0, 's'},
+#if ENABLE_WEB_PLAYER
                                     {"player-page-path", required_argument, 0, 'p'},
+#endif
                                     {"app-path-prefix", required_argument, 0, OPT_APP_PATH_PREFIX},
                                     {"use-relative-path-in-m3u", no_argument, 0, OPT_USE_RELATIVE_PATH_IN_M3U},
                                     {"external-m3u", required_argument, 0, 'M'},
@@ -1409,7 +1417,14 @@ void parse_cmd_line(int argc, char *argv[]) {
                                     {"pid-file", required_argument, 0, OPT_PID_FILE},
                                     {0, 0, 0, 0}};
 
-  const char short_opts[] = "v:qhUm:w:b:B:c:l:P:H:XT:i:f:t:r:y:R:F:A:s:p:M:I:SCg:N:u:O:";
+  const char short_opts[] =
+#if ENABLE_VIDEO_SNAPSHOT
+      "F:A:S"
+#endif
+#if ENABLE_WEB_PLAYER
+      "p:"
+#endif
+      "v:qhUm:w:b:B:c:l:P:H:XT:i:f:t:r:y:R:s:M:I:Cg:N:u:O:";
   int option_index, opt;
   int configfile_failed = 1;
 

@@ -20,7 +20,7 @@ typedef void (*http_fetch_callback_t)(http_fetch_ctx_t *ctx, char *content, size
  * content in bytes (0 if fd is -1) user_data: user-provided data passed to
  * http_fetch_start_async_fd
  *
- * Note: The file is stored in tmpfs (/tmp) and remains open. The caller is
+ * Note: The temporary file remains open. The caller is
  * responsible for closing the file descriptor when done. The file will be
  * unlinked before this callback is called, so it will be automatically deleted
  * when all fds are closed.

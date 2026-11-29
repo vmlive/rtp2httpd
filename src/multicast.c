@@ -543,7 +543,7 @@ int mcast_session_join(mcast_session_t *session, stream_context_t *ctx) {
   /* Ordinary subscribers use the source's reorder window. Allocate a private
    * window only for packet delivery, including late joins after in-band FEC. */
   int private_output =
-      (source ? !source->shared_output : service->fec_port > 0) || ctx->snapshot.initialized || ctx->fcc.initialized;
+      (source ? !source->shared_output : service->fec_port > 0) || stream_is_snapshot(ctx) || ctx->fcc.initialized;
   if (private_output && !ctx->reorder.initialized && rtp_reorder_init(&ctx->reorder, service->fec_port > 0) < 0) {
     logger(LOG_ERROR, "Multicast: Failed to initialize private RTP reorder buffer");
     return -1;
@@ -620,7 +620,7 @@ int mcast_session_join(mcast_session_t *session, stream_context_t *ctx) {
   session->next = source->subscribers;
   source->subscribers = session;
   source->refs++;
-  session->batched = source->shared_output && !ctx->snapshot.initialized && !ctx->fcc.initialized;
+  session->batched = source->shared_output && !stream_is_snapshot(ctx) && !ctx->fcc.initialized;
   if (session->batched) {
     source->batch_clients++;
   } else {
@@ -740,7 +740,7 @@ static void mcast_source_promote_ready(mcast_source_t *source) {
   while (*entry) {
     mcast_session_t *session = *entry;
     stream_context_t *ctx = session->ctx;
-    if (!session->failed && ctx->conn->state != CONN_CLOSING && !ctx->snapshot.initialized &&
+    if (!session->failed && ctx->conn->state != CONN_CLOSING && !stream_is_snapshot(ctx) &&
         !fec_is_enabled(&ctx->fec) &&
         (!ctx->fcc.initialized || (ctx->fcc.state == FCC_STATE_MCAST_ACTIVE && !ctx->fcc.pending_list_head)) &&
         (source->packet_type == 0 || (source->reorder.phase == 2 && ctx->reorder.phase == 2 &&

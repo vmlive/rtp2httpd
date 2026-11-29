@@ -1,6 +1,7 @@
 #include "snapshot.h"
 #include "connection.h"
 #include "http.h"
+#include "platform_compat.h"
 #include "rtp.h"
 #include "utils.h"
 #include <errno.h>
@@ -34,7 +35,7 @@ int snapshot_init(snapshot_context_t *ctx) {
   ctx->initialized = 1;
 
   /* Create tmp mmap file for IDR frame accumulation */
-  char tmp_path[] = "/tmp/rtp2httpd_idr_frame_XXXXXX";
+  char tmp_path[] = PLATFORM_TMP_DIR "/rtp2httpd_idr_frame_XXXXXX";
   ctx->idr_frame_fd = mkstemp(tmp_path);
   if (ctx->idr_frame_fd < 0) {
     logger(LOG_ERROR, "Snapshot: Failed to create tmp file: %s", strerror(errno));
@@ -224,8 +225,7 @@ static int snapshot_convert_to_jpeg(int idr_frame_fd, size_t idr_frame_size, int
   *jpeg_fd = -1;
   *jpeg_size = 0;
 
-  /* Create output file in /tmp */
-  char output_path[] = "/tmp/rtp2httpd_jpeg_XXXXXX";
+  char output_path[] = PLATFORM_TMP_DIR "/rtp2httpd_jpeg_XXXXXX";
   int output_fd = mkstemp(output_path);
   if (output_fd < 0) {
     logger(LOG_ERROR, "Snapshot: Failed to create JPEG output file: %s", strerror(errno));
