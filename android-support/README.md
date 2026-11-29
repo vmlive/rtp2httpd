@@ -26,6 +26,46 @@ ANDROID_NDK_HOME=/path/to/android-ndk-r17c android-support/build.sh armeabi-v7a 
 
 ## 安装和启动
 
+### 在机顶盒上在线安装并注册开机启动
+
+下载 [install-device.sh](https://raw.githubusercontent.com/vmlive/rtp2httpd/main/android-support/install-device.sh)，复制到机顶盒。在 root shell 中执行：
+
+```sh
+cd /data/local/tmp
+sh install-device.sh --check-boot
+sh install-device.sh --online
+```
+
+脚本检查可用的 Magisk `service.d` 或 ROM 的直接 `init.d` 启动入口，自动选择 Android 发布包并校验 SHA-256。程序和配置安装到 `/data/rtp2httpd/`。首次安装下载 [公开配置样例](https://raw.githubusercontent.com/vmlive/rtp2httpd/main/android-support/rtp2httpd.conf.example)；升级时保留已有配置。样例沿用 5240 端口，默认监听本机。编辑 `/data/rtp2httpd/rtp2httpd.conf` 可设置播放列表和局域网监听地址。
+
+如果 ROM 文档明确说明会执行 `/system/etc/init.d`，可以用 `--boot init.d` 指定。目录需要可写。脚本会在检测不到启动入口时停止，注册后可通过一次设备重启确认，服务日志位于 `/data/rtp2httpd/service.log`。给在线安装命令加 `--start`，可在当前终端立即用这份配置启动。
+
+老设备若无法访问 GitHub 的 HTTPS，可把 Release ZIP 和原样的 `rtp2httpd.conf.example` 放到局域网 HTTP 下载目录，然后运行 `sh install-device.sh --online --mirror http://电脑IP:8000`。镜像文件同样按脚本里固定的 SHA-256 值校验。
+
+### 在机顶盒上离线安装
+
+把 `install-device.sh`、对应架构的 Release ZIP 和 `rtp2httpd-android-SHA256SUMS` 放进机顶盒上的同一个目录。设备需要 `unzip` 和 `sha256sum`，可使用 BusyBox 提供的 applet。进入该目录后执行：
+
+```sh
+sh install-device.sh
+```
+
+脚本会根据设备的 API 和 ABI 选包，校验文件，并在试运行成功后替换 `/data/local/tmp/rtp2httpd`。已有配置文件会保留。添加 `--start` 可在当前终端启动，使用 `127.0.0.1:5140`。
+
+### 通过 ADB 一键安装
+
+在 Linux、macOS 或 WSL 的电脑上准备 Bash、ADB、curl、unzip 和 SHA-256 工具。开启机顶盒的 ADB 调试，在机顶盒上授权电脑，并确认 `adb devices` 将设备列为 `device`。从仓库根目录执行：
+
+```bash
+bash android-support/install.sh
+```
+
+脚本读取机顶盒的 Android API 和 ABI，从 GitHub Release 下载对应的 ZIP，校验 ZIP 和二进制后安装到 `/data/local/tmp/rtp2httpd`。默认版本为 `v1.0.0-android.1`。连接了多台设备时，用 `--serial <设备序列号>` 选择机顶盒。需要指定版本时，用 `--tag <标签>`。
+
+添加 `--start` 可在当前终端前台启动，监听机顶盒的 `127.0.0.1:5140`。升级已运行的服务时，请先停止原进程，再使用 `--start`。
+
+### 手动安装
+
 用 `adb shell getprop ro.build.version.sdk` 检查 API 级别，用 `adb shell getprop ro.product.cpu.abi` 检查设备的首选 ABI。解压对应的构建包，从二进制所在目录执行：
 
 ```bash
