@@ -22,7 +22,7 @@ android-support/build.sh armeabi-v7a
 ANDROID_NDK_HOME=/path/to/android-ndk-r17c android-support/build.sh armeabi-v7a 14
 ```
 
-产物位于 `build-android-<ABI>-api<级别>/dist/`。分支构建的产物可从 GitHub Actions 下载。发布指向含 Android 工作流的标签后，工作流会把三个 ZIP 和压缩包 SHA-256 校验文件附加到 GitHub Release。
+产物位于 `build-android-<ABI>-api<级别>/dist/`。分支构建的产物可从 GitHub Actions 下载。发布指向含 Android 工作流的标签后，工作流会把三个 ZIP 和压缩包 SHA-256 校验文件附加到 GitHub Release。使用含 `-android` 的标签（如 `v1.0.0-android.1`）时，通用平台发布任务会跳过。
 
 ## 安装和启动
 
